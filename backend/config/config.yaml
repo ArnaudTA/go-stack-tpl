@@ -1,0 +1,36 @@
+server:
+  env: development
+  port: 8080
+  public_url: http://localhost:8080
+  read_timeout_seconds: 10
+  write_timeout_seconds: 15
+  idle_timeout_seconds: 30
+  cors:
+    allowed_origins:
+      - http://localhost:5173
+      - http://127.0.0.1:5173
+      - http://localhost:8080
+    allowed_methods:
+      - GET
+      - POST
+      - PUT
+      - PATCH
+      - DELETE
+      - OPTIONS
+    allowed_headers:
+      - Authorization
+      - Content-Type
+      - Accept
+    allow_credentials: true
+    max_age_seconds: 300
+database:
+  url: postgres://stack:stack@localhost:5432/stackdb?sslmode=disable
+redis:
+  url: redis://localhost:6379/0
+oidc:
+  issuer_url: http://localhost:8081/realms/stack
+  jwks_url: http://localhost:8081/realms/stack/protocol/openid-connect/certs
+  client_id: stack-web
+  swagger_client_id: stack-swagger
+frontend:
+  enabled: true

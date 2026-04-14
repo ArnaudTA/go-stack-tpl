@@ -1,6 +1,9 @@
 node_modules/
-dist/
-build/
-tmp/
-helm/charts/
-.env.integ
+frontend/src/client/
+frontend/node_modules/
+frontend/dist/
+backend/tmp/
+backend/bin/
+backend/docs/
+.env
+.DS_Store

@@ -1,46 +1,60 @@
 {
-  "realm": "myapp",
+  "realm": "stack",
   "enabled": true,
-  "displayName": "My App",
+  "displayName": "Go Stack Template",
   "registrationAllowed": false,
   "resetPasswordAllowed": true,
   "rememberMe": true,
   "clients": [
     {
-      "clientId": "myapp-cli",
-      "name": "myapp CLI",
+      "clientId": "stack-web",
+      "name": "Stack Web",
+      "protocol": "openid-connect",
       "enabled": true,
       "publicClient": true,
-      "directAccessGrantsEnabled": false,
       "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
       "redirectUris": [
-        "http://127.0.0.1:8080/*",
-        "http://localhost:8080/*",
+        "http://localhost:5173/*",
         "http://127.0.0.1:5173/*",
-        "http://localhost:5173/*"
+        "http://localhost:8080/*",
+        "http://127.0.0.1:8080/*"
       ],
       "webOrigins": [
-        "http://127.0.0.1:8080",
-        "http://localhost:8080",
+        "http://localhost:5173",
         "http://127.0.0.1:5173",
-        "http://localhost:5173"
+        "http://localhost:8080",
+        "http://127.0.0.1:8080"
       ],
-      "protocolMappers": [
-        {
-          "name": "myapp_id",
-          "protocol": "openid-connect",
-          "protocolMapper": "oidc-usersessionmodel-note-mapper",
-          "config": {
-            "claim.name": "myapp_id",
-            "jsonType.label": "String",
-            "user.session.note": "myapp_id",
-            "access.token.claim": "true",
-            "id.token.claim": "true",
-            "userinfo.token.claim": "true"
-          }
-        }
+      "attributes": {
+        "pkce.code.challenge.method": "S256"
+      },
+      "defaultClientScopes": [
+        "web-origins",
+        "roles",
+        "profile",
+        "email"
+      ]
+    },
+    {
+      "clientId": "stack-swagger",
+      "name": "Stack Swagger",
+      "protocol": "openid-connect",
+      "enabled": true,
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "redirectUris": [
+        "http://localhost:8080/api/docs/oauth2-redirect.html",
+        "http://127.0.0.1:8080/api/docs/oauth2-redirect.html"
       ],
-      "protocol": "openid-connect"
+      "webOrigins": [
+        "http://localhost:8080",
+        "http://127.0.0.1:8080"
+      ],
+      "attributes": {
+        "pkce.code.challenge.method": "S256"
+      }
     }
   ],
   "users": [

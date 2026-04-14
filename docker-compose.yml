@@ -1,48 +1,60 @@
 services:
-
-  frontend:
-    build:
-      context: ./frontend
-      dockerfile: Dockerfile
-    ports:
-      - "5173:5173"
-    volumes:
-      - ./frontend:/app
-      - /app/node_modules        # garde le node_modules du conteneur
+  postgres:
+    image: postgres:16-alpine
     environment:
-      VITE_API_URL: http://localhost:8080/api
-    depends_on:
-      backend:
-        condition: service_started
-      keycloak:
-        condition: service_healthy
-    restart: unless-stopped
+      POSTGRES_DB: ${POSTGRES_DB:-stackdb}
+      POSTGRES_USER: ${POSTGRES_USER:-stack}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-stack}
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+
+  redis:
+    image: redis:7-alpine
+    command: redis-server --appendonly yes
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis-data:/data
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.1
+    command:
+      - start-dev
+      - --import-realm
+    environment:
+      KEYCLOAK_ADMIN: ${KEYCLOAK_ADMIN:-admin}
+      KEYCLOAK_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-admin}
+      KC_HTTP_ENABLED: "true"
+      KC_HOSTNAME: http://localhost:8081
+      KC_HOSTNAME_STRICT: "false"
+      KC_PROXY_HEADERS: xforwarded
+    healthcheck:
+      test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/8080 && echo -e 'GET /realms/master HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3 && cat <&3 | grep -q '200 OK'"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+    ports:
+      - "8081:8080"
+    volumes:
+      - ./keycloak/realm.json:/opt/keycloak/data/import/realm.json:ro
 
   backend:
     build:
-      context: ./backend
+      context: .
+      dockerfile: backend/Dockerfile
       target: dev
-      dockerfile: Dockerfile
-    # image: github.com/ArnaudTA/backend:dev
-    ports:
-      - "8080:8080"
-    volumes:
-      - ./backend:/app
-      # For testing embedded UI -> UI_ENABLED: "true", VITE_EXAMPLE_API_URL=<if you want an url>
-      # - ./frontend/dist:/static
-    environment:
-      # VITE_EXAMPLE_API_URL: https://whatever
-      # UI_ENABLED: "true"
-      ENV: development
-      PORT: "8080"
-      DATABASE_URL: "postgres://myapp:myapp@postgres:5432/myappdb?sslmode=disable"
-      REDIS_URL: "redis://redis:6379"
-      KEYCLOAK_PUBLIC_URI: "http://localhost:8081/"
-      KEYCLOAK_REALM: "myapp"
-      JWKS_ENDPOINT: "http://keycloak:8080/realms/myapp/protocol/openid-connect/certs"
-      SMTP_HOST: "mailhog"
-      SMTP_PORT: "1025"
-      SMTP_FROM: "backend@localhost"
     depends_on:
       postgres:
         condition: service_healthy
@@ -50,71 +62,46 @@ services:
         condition: service_healthy
       keycloak:
         condition: service_healthy
-      mailhog:
-        condition: service_started
-    restart: unless-stopped
-
-  postgres:
-    image: postgres:16-alpine
     environment:
-      POSTGRES_USER: myapp
-      POSTGRES_PASSWORD: myapp
-      POSTGRES_DB: myappdb
+      CONFIG_FILE: /app/config/config.yaml
+      WRITE_SPEC_ONLY: "false"
+      ENV: development
+      PORT: "8080"
+      PUBLIC_URL: http://localhost:8080
+      DATABASE_URL: postgres://stack:stack@postgres:5432/stackdb?sslmode=disable
+      REDIS_URL: redis://redis:6379/0
+      OIDC_ISSUER_URL: http://localhost:8081/realms/stack
+      OIDC_JWKS_URL: http://keycloak:8080/realms/stack/protocol/openid-connect/certs
+      OIDC_CLIENT_ID: stack-web
+      OIDC_SWAGGER_CLIENT_ID: stack-swagger
+      CORS_ALLOWED_ORIGINS: http://localhost:5173,http://127.0.0.1:5173,http://localhost:8080
+      FRONTEND_ENABLED: "false"
+    ports:
+      - "8080:8080"
     volumes:
-      - postgres_data:/var/lib/postgresql/data
-    ports:
-      - "5432:5432"
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U myapp -d myappdb"]
-      interval: 5s
-      timeout: 5s
-      retries: 5
+      - ./backend:/app
+      - go-mod-cache:/go/pkg/mod
 
-  redis:
-    image: redis:7-alpine
-    command: redis-server --appendonly yes
-    volumes:
-      - redis_data:/data
-    ports:
-      - "6379:6379"
-    healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
-      interval: 5s
-      timeout: 5s
-      retries: 5
-
-  redisinsight:
-    image: redis/redisinsight:latest
-    ports:
-      - 5540:5540
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
     depends_on:
-      - redis
-
-  keycloak:
-    image: quay.io/keycloak/keycloak:26.4.2
-    command:
-      - start-dev
-      - --import-realm
+      backend:
+        condition: service_started
+      keycloak:
+        condition: service_healthy
     environment:
-      KEYCLOAK_ADMIN: admin
-      KEYCLOAK_ADMIN_PASSWORD: admin
+      VITE_PROXY_TARGET: http://backend:8080
+      HEY_API_INPUT: http://backend:8080/api/openapi.json
+    ports:
+      - "5173:5173"
     volumes:
-      - ./keycloak/realm.json:/opt/keycloak/data/import/realm.json:ro
-    ports:
-      - "8081:8080"
-    healthcheck:
-      test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/8080 && echo -e 'GET /realms/master HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3 && cat <&3 | grep -q '200 OK'"]
-      interval: 10s
-      timeout: 5s
-      retries: 10
-
-  mailhog:
-    image: mailhog/mailhog:latest
-    ports:
-      - "1025:1025"
-      - "8025:8025"
-    restart: unless-stopped
+      - ./frontend:/app
+      - frontend-node-modules:/app/node_modules
 
 volumes:
-  postgres_data:
-  redis_data:
+  postgres-data:
+  redis-data:
+  go-mod-cache:
+  frontend-node-modules:

@@ -9,7 +9,7 @@ import (
 
 func main() {
 	migratePath := "/usr/local/bin/migrate"
-	migrateArgs := []string{"-path", "/migrations", "-database", os.Getenv("DATABASE_URL"), "up"}
+	migrateArgs := []string{"-path", "migrations", "-database", os.Getenv("DATABASE_URL"), "up"}
 
 	cmd := exec.Command(migratePath, migrateArgs...)
 	cmd.Stdout = os.Stdout
@@ -19,7 +19,6 @@ func main() {
 		log.Fatalf("migrate failed: %v", err)
 	}
 
-	// Replace current process with /backend
-	execErr := syscall.Exec("/backend", []string{"/backend"}, os.Environ())
-	log.Fatalf("exec backend failed: %v", execErr)
+	execErr := syscall.Exec("/app/server", []string{"/app/server"}, os.Environ())
+	log.Fatalf("exec server failed: %v", execErr)
 }

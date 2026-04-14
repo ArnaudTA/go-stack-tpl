@@ -1,76 +1,60 @@
+FROM golang:1.26.2-alpine AS base
 
-# Ajout de l'installation de migrate
-FROM golang:1.25-alpine AS base
+WORKDIR /workspace/backend
 
-WORKDIR /app
+RUN apk add --no-cache ca-certificates git nodejs npm
+RUN go install github.com/air-verse/air@v1.61.7
+RUN go install -tags "postgres,mysql" github.com/golang-migrate/migrate/v4/cmd/migrate@v4.19.1
 
-RUN apk add --no-cache git ca-certificates
-
-# Installation de migrate via go install (v4.19.1)
-RUN go install  -tags "postgres,mysql" github.com/golang-migrate/migrate/v4/cmd/migrate@v4.19.1
-
-COPY go.mod go.sum ./
+COPY backend/go.mod backend/go.sum ./
 RUN go mod download
-
 
 FROM base AS dev
 
-COPY go.mod go.sum ./
-RUN go mod download
-RUN go install github.com/air-verse/air@latest
+WORKDIR /app
 
-COPY . /app/
-
-# migrate déjà présent dans /go/bin (ajouté au PATH par défaut dans l'image golang)
+COPY backend/. ./
 
 EXPOSE 8080
 
-
-# Lancement de migrate avant air en dev (exemple, à adapter si besoin)
-CMD migrate -path /app/migrations -database "$DATABASE_URL" up && air -c .air.toml
-
-
+CMD ["/bin/sh", "-c", "migrate -path /app/migrations -database \"$DATABASE_URL\" up && air -c .air.toml"]
 
 FROM base AS builder
 
-WORKDIR /app/
-COPY ./ .
-RUN CGO_ENABLED=0 GOOS=linux go build -ldflags="-w -s" -o /app/backend ./cmd/server
+COPY backend/. ./
+RUN CGO_ENABLED=0 GOOS=linux go build -ldflags="-w -s" -o /tmp/server ./cmd/server
 # Build entrypoint
-RUN CGO_ENABLED=0 GOOS=linux go build -ldflags="-w -s" -o /app/entrypoint ./entrypoint.go
+RUN CGO_ENABLED=0 GOOS=linux go build -ldflags="-w -s" -o /tmp/entrypoint ./entrypoint.go
+RUN chmod +x /tmp/server /tmp/entrypoint
+WORKDIR /tmp
+RUN mkdir docs
+RUN WRITE_SPEC_ONLY=true ./server
 
+FROM node:22-alpine AS frontend-builder
 
-# ── Frontend build stage ────────────────────────────────────────────────────
-# Build the frontend inside the backend image build context so the final
-# backend image contains the static assets at /static. This avoids creating a
-# separate frontend image and fits the "copy directly into backend" request.
-FROM node:20-alpine AS frontend-builder
+WORKDIR /workspace/frontend
 
-WORKDIR /app/frontend
 COPY frontend/package.json frontend/package-lock.json* ./
-RUN npm i --frozen-lockfile
-COPY frontend/ .
-ARG VITE_API_URL=http://localhost:8080
-ENV VITE_API_URL=${VITE_API_URL}
+RUN npm ci
+COPY frontend/. ./
+COPY --from=builder /tmp/docs/openapi.json ./
+RUN HEY_API_INPUT=openapi.json npm run generate:client
 RUN npm run build
 # Ensure files are world-readable for arbitrary UIDs (OpenShift)
-RUN chmod -R a+rX /app/frontend/dist
+RUN chmod -R a+rX /workspace/frontend/dist
 
+FROM alpine:3.18 AS prod
 
-FROM scratch AS prod
+WORKDIR /app
+RUN apk add --no-cache ca-certificates
 
-
-
-COPY --from=builder /app/backend /backend
-COPY --from=builder /app/entrypoint /entrypoint
-COPY --from=builder /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/
+COPY --from=builder /tmp/server /app/server
+COPY --from=builder /tmp/entrypoint /app/entrypoint
+COPY --from=frontend-builder /workspace/frontend/dist /static
 COPY --from=base /go/bin/migrate /usr/local/bin/migrate
-COPY --from=builder /app/migrations /migrations
-COPY --from=builder /app/templates /templates
-COPY --from=frontend-builder /app/frontend/dist /static
+COPY --from=builder /workspace/backend/migrations /app/migrations
+COPY --from=builder /workspace/backend/config /app/config
 
 EXPOSE 8080
 
-
-# Lancement de migrate puis de l'app via le binaire entrypoint
-ENTRYPOINT ["/entrypoint"]
+ENTRYPOINT ["/app/entrypoint"]

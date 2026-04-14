@@ -1,11 +1,12 @@
-FROM node:20-alpine
+FROM node:22-alpine
+
 WORKDIR /app
 
-# Installer les dépendances séparément pour profiter du cache Docker
 COPY package.json package-lock.json* ./
-RUN npm i --ci
+RUN npm i
 
-# Le code source est monté via volume — pas de COPY ici
+COPY . .
+
 EXPOSE 5173
 
-CMD ["npm", "run", "dev"]
+CMD ["npm", "run", "dev", "--", "--host", "0.0.0.0"]

@@ -7,10 +7,11 @@ import (
 	"github.com/redis/go-redis/v9"
 )
 
-const StatusTTL = 30 * time.Second
+const DeviceStatusTTL = 30 * time.Second
 
 type Redis struct {
-	client *redis.Client
+	client    *redis.Client
+	userCache *UserCache
 }
 
 func NewRedis(url string) (*Redis, error) {
@@ -28,7 +29,9 @@ func NewRedis(url string) (*Redis, error) {
 		return nil, err
 	}
 
-	return &Redis{client: client}, nil
+	userCache := NewUserCache(client)
+
+	return &Redis{client: client, userCache: userCache}, nil
 }
 
 func (r *Redis) Close() error {
@@ -39,17 +42,6 @@ func (r *Redis) Ping(ctx context.Context) error {
 	return r.client.Ping(ctx).Err()
 }
 
-// ─── Pub/Sub : Dummy Notifications ─────────────────────────
-
-const dummyChannelPrefix = "dummy:"
-
-// PublishApprovalEvent publie un événement d'approbation/rejet sur le canal Redis
-func (r *Redis) PublishApprovalEvent(ctx context.Context, userID, message string) error {
-	return r.client.Publish(ctx, dummyChannelPrefix+userID, message).Err()
-}
-
-// SubscribeApproval souscrit au canal d'approbation d'un utilisateur.
-// Retourne un PubSub qui émet les messages d'approbation/rejet en temps réel.
-func (r *Redis) SubscribeApproval(ctx context.Context, userID string) *redis.PubSub {
-	return r.client.Subscribe(ctx, dummyChannelPrefix+userID)
+func (r *Redis) UserCache() *UserCache {
+	return r.userCache
 }
